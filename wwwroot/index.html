@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FUMIGEN · Gestión</title>
+<meta name="theme-color" content="#059669">
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-[#0F172A] min-h-screen">
+<header class="bg-[#0F172A] text-white">
+  <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div><h1 class="text-xl font-bold tracking-wide"><span class="text-[#059669]">FUMI</span>GEN</h1>
+    <p class="text-xs text-slate-400">Control de plagas y saneamiento ambiental</p></div>
+    <span id="status" class="text-xs px-2 py-1 rounded bg-slate-700">…</span>
+  </div>
+  <nav class="max-w-5xl mx-auto px-4 flex gap-1">
+    <button data-tab="nuevo" class="tab px-4 py-2 text-sm rounded-t">Nuevo Servicio</button>
+    <button data-tab="historial" class="tab px-4 py-2 text-sm rounded-t">Historial</button>
+    <button data-tab="clientes" class="tab px-4 py-2 text-sm rounded-t">Clientes</button>
+  </nav>
+</header>
+
+<main class="max-w-5xl mx-auto px-4 py-6">
+  <div id="toast" class="hidden fixed top-4 right-4 bg-[#0F172A] text-white text-sm px-4 py-2 rounded shadow z-50"></div>
+
+  <section id="nuevo" class="panel">
+    <form id="fServicio" class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 grid gap-4 md:grid-cols-2">
+      <h2 id="fTitulo" class="md:col-span-2 text-lg font-semibold">Nuevo servicio</h2>
+      <input type="hidden" id="sId">
+      <label class="block text-sm">Cliente
+        <select id="sCliente" required class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></select></label>
+      <label class="block text-sm">Tipo de servicio
+        <select id="sTipo" required class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></select></label>
+      <label class="block text-sm">Fecha del servicio
+        <input id="sFecha" type="date" required class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></label>
+      <label class="block text-sm">Próxima fumigación
+        <input id="sProx" type="date" class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></label>
+      <label class="block text-sm">Producto químico
+        <input id="sQuim" type="text" class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></label>
+      <label class="block text-sm">Medio de pago
+        <select id="sPago" class="mt-1 w-full border border-slate-300 rounded px-3 py-2">
+          <option>Efectivo</option><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Pendiente</option></select></label>
+      <label class="block text-sm">Monto (S/)
+        <input id="sMonto" type="number" step="0.01" min="0" value="0" class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></label>
+      <label class="block text-sm md:col-span-2">Observaciones
+        <textarea id="sNotas" rows="3" class="mt-1 w-full border border-slate-300 rounded px-3 py-2"></textarea></label>
+      <div class="md:col-span-2 flex gap-2">
+        <button class="bg-[#059669] hover:bg-emerald-700 text-white px-5 py-2 rounded font-medium">Guardar</button>
+        <button type="button" id="bCancelar" class="hidden border border-slate-300 px-5 py-2 rounded">Cancelar edición</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="historial" class="panel hidden">
+    <input id="buscar" placeholder="Buscar por cliente o tipo…" class="w-full mb-4 border border-slate-300 rounded px-3 py-2 bg-white">
+    <div id="lista" class="grid gap-3"></div>
+  </section>
+
+  <section id="clientes" class="panel hidden">
+    <form id="fCliente" class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 grid gap-4 md:grid-cols-3 mb-6">
+      <h2 class="md:col-span-3 text-lg font-semibold">Nuevo cliente</h2>
+      <input id="cNombre" required placeholder="Nombre" class="border border-slate-300 rounded px-3 py-2">
+      <input id="cTel" placeholder="Teléfono (9 dígitos)" inputmode="tel" class="border border-slate-300 rounded px-3 py-2">
+      <input id="cLugar" placeholder="Lugar / dirección" class="border border-slate-300 rounded px-3 py-2">
+      <div class="md:col-span-3"><button class="bg-[#059669] hover:bg-emerald-700 text-white px-5 py-2 rounded font-medium">Agregar cliente</button></div>
+    </form>
+    <div id="listaClientes" class="grid gap-2"></div>
+  </section>
+</main>
+
+<script>
+const TIPOS = [
+  { n: 'Desinsectación', g: 'desinsectacion' },
+  { n: 'Desratización', g: 'desratizacion' },
+  { n: 'Desinfección', g: 'desinfeccion' },
+  { n: 'Limpieza y desinfección de reservorios de agua', g: 'cisternas' },
+  { n: 'Limpieza y desinfección de cisternas y tanques elevados', g: 'cisternas' }
+];
+let clientes = [], servicios = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hoy = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmt = d => d ? d.slice(0, 10).split('-').reverse().join('/') : '—';
+
+function toast(m) { const t = $('toast'); t.textContent = m; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 2800); }
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  if (!r.ok) { let m = 'Error ' + r.status; try { m = (await r.json()).error || m; } catch {} throw new Error(m); }
+  return r.status === 204 ? null : r.json();
+}
+
+function tab(name) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('hidden', p.id !== name));
+  document.querySelectorAll('.tab').forEach(b => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle('bg-slate-50', on); b.classList.toggle('text-[#0F172A]', on);
+    b.classList.toggle('text-slate-300', !on);
+  });
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => tab(b.dataset.tab));
+
+function pintarSelects() {
+  $('sTipo').innerHTML = TIPOS.map(t => `<option>${esc(t.n)}</option>`).join('');
+  const cur = $('sCliente').value;
+  $('sCliente').innerHTML = clientes.length
+    ? clientes.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')
+    : '<option value="">Primero registre un cliente</option>';
+  if (cur) $('sCliente').value = cur;
+}
+
+function pintarClientes() {
+  $('listaClientes').innerHTML = clientes.map(c => `
+    <div class="bg-white border border-slate-200 rounded p-3 flex justify-between text-sm">
+      <div><p class="font-medium">${esc(c.name)}</p><p class="text-slate-500">${esc(c.place || '')}</p></div>
+      <p class="text-slate-600">${esc(c.phone || '')}</p></div>`).join('') || '<p class="text-slate-500 text-sm">Sin clientes.</p>';
+}
+
+function pintarHistorial() {
+  const q = $('buscar').value.toLowerCase();
+  const rows = servicios.filter(s => (s.client_name + ' ' + s.type).toLowerCase().includes(q));
+  $('lista').innerHTML = rows.map(s => `
+    <article class="bg-white border border-slate-200 rounded-lg p-4">
+      <div class="flex flex-wrap justify-between gap-2">
+        <div><p class="font-semibold">${esc(s.client_name)}</p><p class="text-sm text-[#059669]">${esc(s.type)}</p></div>
+        <p class="font-semibold">S/ ${Number(s.amount).toFixed(2)}</p>
+      </div>
+      <p class="text-xs text-slate-500 mt-1">Fecha: ${fmt(s.service_date)} · Próxima: ${fmt(s.next_date)} · ${esc(s.pay || '')} · ${esc(s.chem || '')}</p>
+      ${s.notes ? `<p class="text-sm mt-2">${esc(s.notes)}</p>` : ''}
+      <div class="flex flex-wrap gap-2 mt-3 text-xs">
+        <button data-a="edit" data-id="${s.id}" class="border border-slate-300 px-3 py-1.5 rounded">Editar</button>
+        <button data-a="del" data-id="${s.id}" class="border border-red-300 text-red-600 px-3 py-1.5 rounded">Eliminar</button>
+        <a href="/api/services/${s.id}/pdf" target="_blank" class="border border-slate-300 px-3 py-1.5 rounded">Descargar PDF</a>
+        <button data-a="rep" data-id="${s.id}" class="border border-slate-300 px-3 py-1.5 rounded">Repetir servicio</button>
+        <button data-a="wa" data-id="${s.id}" class="bg-[#059669] text-white px-3 py-1.5 rounded">Enviar recomendaciones</button>
+      </div></article>`).join('') || '<p class="text-slate-500 text-sm">Sin servicios registrados.</p>';
+}
+$('buscar').oninput = pintarHistorial;
+
+function limpiarForm() {
+  $('fServicio').reset(); $('sId').value = ''; $('sFecha').value = hoy();
+  $('fTitulo').textContent = 'Nuevo servicio'; $('bCancelar').classList.add('hidden');
+}
+$('bCancelar').onclick = limpiarForm;
+
+$('lista').onclick = async e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const s = servicios.find(x => x.id === b.dataset.id); if (!s) return;
+  if (b.dataset.a === 'edit') {
+    limpiarForm(); tab('nuevo');
+    $('sId').value = s.id; $('sCliente').value = s.client_id; $('sTipo').value = s.type;
+    $('sFecha').value = (s.service_date || '').slice(0, 10); $('sProx').value = (s.next_date || '').slice(0, 10);
+    $('sQuim').value = s.chem || ''; $('sPago').value = s.pay || 'Efectivo'; $('sMonto').value = s.amount; $('sNotas').value = s.notes || '';
+    $('fTitulo').textContent = 'Editar servicio'; $('bCancelar').classList.remove('hidden');
+  } else if (b.dataset.a === 'rep') {
+    limpiarForm(); tab('nuevo');
+    $('sCliente').value = s.client_id; $('sTipo').value = s.type;
+    toast('Datos precargados: complete fecha y monto.');
+  } else if (b.dataset.a === 'del') {
+    if (!confirm('¿Eliminar este servicio?')) return;
+    try { await api('/api/services/' + s.id, { method: 'DELETE' }); toast('Servicio eliminado'); cargar(); } catch (er) { toast(er.message); }
+  } else if (b.dataset.a === 'wa') {
+    let tel = (s.client_phone || '').replace(/\D/g, '');
+    if (tel.startsWith('51') && tel.length > 9) tel = tel.slice(2);
+    if (!tel) return toast('El cliente no tiene teléfono.');
+    const g = (TIPOS.find(t => t.n === s.type) || TIPOS[0]).g;
+    const link = location.origin + '/guias/' + g + '.html';
+    const msg = `Hola ${s.client_name}, gracias por confiar en FUMIGEN. Le compartimos las recomendaciones posteriores a su servicio de ${s.type}: ${link}`;
+    window.open('https://wa.me/51' + tel + '?text=' + encodeURIComponent(msg), '_blank');
+  }
+};
+
+$('fServicio').onsubmit = async e => {
+  e.preventDefault();
+  const id = $('sId').value;
+  const body = {
+    clientId: $('sCliente').value, serviceDate: $('sFecha').value, type: $('sTipo').value,
+    chem: $('sQuim').value, nextDate: $('sProx').value || null, pay: $('sPago').value,
+    amount: parseFloat($('sMonto').value) || 0, notes: $('sNotas').value
+  };
+  try {
+    await api(id ? '/api/services/' + id : '/api/services', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    toast('Servicio guardado'); limpiarForm(); await cargar(); tab('historial');
+  } catch (er) { toast(er.message); }
+};
+
+$('fCliente').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api('/api/clients', { method: 'POST', body: JSON.stringify({ name: $('cNombre').value, phone: $('cTel').value, place: $('cLugar').value }) });
+    $('fCliente').reset(); toast('Cliente agregado'); cargar();
+  } catch (er) { toast(er.message); }
+};
+
+async function cargar() {
+  try {
+    [clientes, servicios] = await Promise.all([api('/api/clients'), api('/api/services')]);
+    pintarSelects(); pintarClientes(); pintarHistorial();
+  } catch (er) { toast(er.message); }
+}
+
+(async () => {
+  try { await api('/api/health'); $('status').textContent = 'Conectado'; $('status').className = 'text-xs px-2 py-1 rounded bg-[#059669]'; }
+  catch { $('status').textContent = 'Sin conexión'; $('status').className = 'text-xs px-2 py-1 rounded bg-red-600'; }
+  $('sFecha').value = hoy(); tab('nuevo'); cargar();
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+</script>
+</body>
+</html>
